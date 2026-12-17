@@ -1,0 +1,17 @@
+# Phase 2 implementation brief
+
+Implement an operational, bounded database Push/Pull workflow for local and staging destinations. Production writes, user replacement/merge, and file transfers remain unavailable. Preserve Muhammad Wasif as author and release this change as 0.2.0 or later.
+
+The initiator prepares an immutable encrypted export, obtains a destination-specific plan, displays direction, table selection and URL replacement, and requires `IMPORT DATABASE` before beginning destination work. Existing discovery keys gain no new authority: database read/write scopes must be explicitly issued again.
+
+Export uses primary-key cursors, bounded row batches, encrypted database-backed chunks and a second hash pass to detect source changes. Source sites must be quiescent during export; this is a verified logical export, not a cross-table transactional snapshot. Concurrent external writers must be stopped by the operator. Destination work uses a persistent exclusive lock, a connection-scoped worker lock, staging tables, verified backups and atomic multi-table RENAME. It supports InnoDB on MySQL 8.0+ / MariaDB 10.6.1+; foreign keys, triggers, generated columns, missing primary keys and schema differences are refused.
+
+The target enters WordPress maintenance mode while backing up and applying the prepared data. Only cron/CLI workers can bypass the owned maintenance file; cron execution is restricted to WES jobs during that interval. In-flight requests and external database writers must be drained before confirmation. Jobs persist between requests and cron continues the work after the browser closes. A ten-minute maintenance expiry prevents indefinite lockout; expired maintenance before cutover aborts instead of resuming writes against an active site. Backups and encrypted export chunks stay in reserved database tables, never publicly downloadable files.
+
+Users/usermeta are excluded. Imported post authors map to the destination initiating user; comment user links become anonymous rather than pointing at unrelated destination accounts. Options use a conservative transferable-key allowlist, with explicit protected keys and credential-like names always excluded. Destination options not explicitly transferable, identity, roles, cron, active theme/plugins, secrets, home/siteurl and WES state survive. This restriction is shown in the plan, not described as an unrestricted full database copy.
+
+Backups retain the immediately preceding destination tables after cutover. Restoration requires `RESTORE DATABASE`, destination-local rollback capability and maintenance, and also retains the displaced current tables as a new restore point. No arbitrary SQL from remote payloads is executed. No PHP objects are instantiated during serialized search/replace.
+
+Acceptance: preserve the foundation suite and add real WordPress/MySQL tests for serialization (objects/references/byte lengths/JSON), prefix mapping, binary/null data, source drift, schema rejection, protected options/users, idempotent chunks, lock ownership, production refusal, backup verification, interrupted cutover recovery and database restoration. Multi-host HTTPS/proxy and concurrency/load acceptance remain explicitly documented.
+
+References: [MySQL atomic RENAME TABLE](https://dev.mysql.com/doc/refman/8.4/en/rename-table.html), [WordPress maintenance expiry](https://developer.wordpress.org/reference/functions/wp_is_maintenance_mode/), [WordPress cron filtering](https://developer.wordpress.org/reference/functions/wp_get_ready_cron_jobs/).
